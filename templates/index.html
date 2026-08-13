@@ -192,6 +192,7 @@
     <script>
         const chatbox = document.getElementById("chatbox");
         const userInput = document.getElementById("userInput");
+        const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
         function addMessage(text, sender) {
             const row = document.createElement("div");
@@ -223,7 +224,7 @@
             const response = await fetch("/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message })
+                body: JSON.stringify({ message, timezone: userTimezone })
             });
             const data = await response.json();
 

@@ -4,3 +4,4 @@ flask
 flask-cors
 tavily-python
 gunicorn
+tzdata

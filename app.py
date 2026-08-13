@@ -1,6 +1,7 @@
 import os
 import json
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from flask import Flask, render_template, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -14,10 +15,8 @@ tavily = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 app = Flask(__name__)
 CORS(app)
 
-today = datetime.now().strftime("%B %d, %Y")
-
 history = [
-    {"role": "system", "content": f"You are a helpful assistant. Today's date is {today}. Use the get_current_time tool for exact date/time questions, and the search_web tool for current events, news, or anything you might not know due to your training cutoff."}
+    {"role": "system", "content": "You are a helpful assistant. Use the get_current_time tool for exact date/time questions, and the search_web tool for current events, news, or anything you might not know due to your training cutoff."}
 ]
 
 tools = [
@@ -42,7 +41,7 @@ tools = [
         "type": "function",
         "function": {
             "name": "get_current_time",
-            "description": "Get the current date and time",
+            "description": "Get the current date and time in the visitor's own local timezone",
             "parameters": {
                 "type": "object",
                 "properties": {}
@@ -58,9 +57,13 @@ def search_web(query):
         snippets.append(f"{r['title']}: {r['content']}")
     return "\n\n".join(snippets)
 
-def get_current_time():
-    now = datetime.now()
-    return now.strftime("%A, %B %d, %Y — %I:%M %p")
+def get_current_time(tz_name="UTC"):
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = ZoneInfo("UTC")
+    now = datetime.now(tz)
+    return now.strftime(f"%A, %B %d, %Y — %I:%M %p ({tz_name})")
 
 @app.route("/")
 def home():
@@ -69,6 +72,7 @@ def home():
 @app.route("/chat", methods=["POST"])
 def chat():
     user_message = request.json.get("message")
+    user_timezone = request.json.get("timezone", "UTC")
     history.append({"role": "user", "content": user_message})
 
     response = client.chat.completions.create(
@@ -89,7 +93,7 @@ def chat():
             if func_name == "search_web":
                 result = search_web(args["query"])
             elif func_name == "get_current_time":
-                result = get_current_time()
+                result = get_current_time(user_timezone)
             else:
                 result = "Unknown tool."
 

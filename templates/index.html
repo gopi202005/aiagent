@@ -194,6 +194,12 @@
         const userInput = document.getElementById("userInput");
         const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+        let sessionId = localStorage.getItem("session_id");
+        if (!sessionId) {
+            sessionId = crypto.randomUUID();
+            localStorage.setItem("session_id", sessionId);
+        }
+
         function addMessage(text, sender) {
             const row = document.createElement("div");
             row.className = "msg-row " + sender;
@@ -224,7 +230,7 @@
             const response = await fetch("/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message, timezone: userTimezone })
+                body: JSON.stringify({ message, timezone: userTimezone, session_id: sessionId })
             });
             const data = await response.json();
 

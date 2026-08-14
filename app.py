@@ -7,17 +7,17 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from groq import Groq
 from tavily import TavilyClient
+from supabase import create_client
 
 load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 tavily = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
+supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
 
 app = Flask(__name__)
 CORS(app)
 
-history = [
-    {"role": "system", "content": "You are a helpful assistant. Use the get_current_time tool for exact date/time questions, and the search_web tool for current events, news, or anything you might not know due to your training cutoff."}
-]
+SYSTEM_PROMPT = "You are a helpful assistant. Use the get_current_time tool for exact date/time questions, and the search_web tool for current events, news, or anything you might not know due to your training cutoff."
 
 tools = [
     {
@@ -65,6 +65,20 @@ def get_current_time(tz_name="UTC"):
     now = datetime.now(tz)
     return now.strftime(f"%A, %B %d, %Y — %I:%M %p ({tz_name})")
 
+def load_history(session_id):
+    result = supabase.table("conversations").select("*").eq("session_id", session_id).order("created_at").execute()
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for row in result.data:
+        messages.append({"role": row["role"], "content": row["content"]})
+    return messages
+
+def save_message(session_id, role, content):
+    supabase.table("conversations").insert({
+        "session_id": session_id,
+        "role": role,
+        "content": content
+    }).execute()
+
 @app.route("/")
 def home():
     return render_template("index.html")
@@ -72,8 +86,12 @@ def home():
 @app.route("/chat", methods=["POST"])
 def chat():
     user_message = request.json.get("message")
+    session_id = request.json.get("session_id", "default")
     user_timezone = request.json.get("timezone", "UTC")
+
+    history = load_history(session_id)
     history.append({"role": "user", "content": user_message})
+    save_message(session_id, "user", user_message)
 
     response = client.chat.completions.create(
         model="llama-3.3-70b-versatile",
@@ -108,10 +126,10 @@ def chat():
             messages=history,
         )
         reply = second_response.choices[0].message.content
-        history.append({"role": "assistant", "content": reply})
     else:
         reply = msg.content
-        history.append({"role": "assistant", "content": reply})
+
+    save_message(session_id, "assistant", reply)
 
     return jsonify({"reply": reply})
 

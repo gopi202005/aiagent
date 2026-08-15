@@ -16,7 +16,7 @@ tavily = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
 
 app = Flask(__name__)
-CORS(app)
+CORS(app, resources={r"/chat": {"origins": "*"}}, supports_credentials=False)
 
 load_documents()
 
@@ -115,12 +115,12 @@ def chat():
 
     try:
         response = client.chat.completions.create(
-    model="openai/gpt-oss-120b",
-    messages=history,
-    tools=tools,
-    tool_choice="auto",
-    temperature=0,
-)
+            model="openai/gpt-oss-120b",
+            messages=history,
+            tools=tools,
+            tool_choice="auto",
+            temperature=0,
+        )
 
         msg = response.choices[0].message
 

@@ -6,3 +6,5 @@ tavily-python
 gunicorn
 tzdata
 supabase
+chromadb
+sentence-transformers

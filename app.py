@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from groq import Groq
 from tavily import TavilyClient
 from supabase import create_client
+from rag import load_documents, search_knowledge_base
 
 load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
@@ -17,7 +18,9 @@ supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
 app = Flask(__name__)
 CORS(app)
 
-SYSTEM_PROMPT = "You are a helpful assistant. Use the get_current_time tool for exact date/time questions, and the search_web tool for current events, news, or anything you might not know due to your training cutoff."
+load_documents()
+
+SYSTEM_PROMPT = "You are a helpful assistant. For simple greetings like hello or hi, just respond normally without using any tools. Only use search_knowledge_base when the user specifically asks about the business, its services, pricing, or policies. Use get_current_time only for exact date/time questions. Use search_web only for current events or general topics not covered by the knowledge base."
 
 tools = [
     {
@@ -45,6 +48,23 @@ tools = [
             "parameters": {
                 "type": "object",
                 "properties": {}
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_knowledge_base",
+            "description": "Search the business's own internal knowledge base for company-specific information, FAQs, pricing, or policies",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "What to search for in the knowledge base"
+                    }
+                },
+                "required": ["query"]
             }
         }
     }
@@ -93,45 +113,53 @@ def chat():
     history.append({"role": "user", "content": user_message})
     save_message(session_id, "user", user_message)
 
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=history,
-        tools=tools,
-        tool_choice="auto",
-    )
+    try:
+        response = client.chat.completions.create(
+    model="openai/gpt-oss-120b",
+    messages=history,
+    tools=tools,
+    tool_choice="auto",
+    temperature=0,
+)
 
-    msg = response.choices[0].message
+        msg = response.choices[0].message
 
-    if msg.tool_calls:
-        history.append(msg)
-        for tool_call in msg.tool_calls:
-            func_name = tool_call.function.name
-            args = json.loads(tool_call.function.arguments)
+        if msg.tool_calls:
+            history.append(msg)
+            for tool_call in msg.tool_calls:
+                func_name = tool_call.function.name
+                args = json.loads(tool_call.function.arguments)
 
-            if func_name == "search_web":
-                result = search_web(args["query"])
-            elif func_name == "get_current_time":
-                result = get_current_time(user_timezone)
-            else:
-                result = "Unknown tool."
+                if func_name == "search_web":
+                    result = search_web(args["query"])
+                elif func_name == "get_current_time":
+                    result = get_current_time(user_timezone)
+                elif func_name == "search_knowledge_base":
+                    result = search_knowledge_base(args["query"])
+                else:
+                    result = "Unknown tool."
 
-            history.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result
-            })
+                history.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result
+                })
 
-        second_response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=history,
-        )
-        reply = second_response.choices[0].message.content
-    else:
-        reply = msg.content
+            second_response = client.chat.completions.create(
+                model="openai/gpt-oss-120b",
+                messages=history,
+            )
+            reply = second_response.choices[0].message.content
+        else:
+            reply = msg.content
+
+    except Exception as e:
+        print(f"Error during model call: {e}")
+        reply = "Sorry, I had trouble processing that. Could you rephrase your question?"
 
     save_message(session_id, "assistant", reply)
 
     return jsonify({"reply": reply})
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True, use_reloader=False)

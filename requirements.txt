@@ -7,4 +7,5 @@ gunicorn
 tzdata
 supabase
 chromadb
-sentence-transformers
+requests
+huggingface_hub

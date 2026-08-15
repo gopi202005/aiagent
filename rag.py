@@ -1,15 +1,28 @@
 import os
-import time
 import chromadb
-from sentence_transformers import SentenceTransformer
+from huggingface_hub import InferenceClient
 
-print("Loading embedding model...")
-start = time.time()
-model = SentenceTransformer('all-MiniLM-L6-v2')
-print(f"Model loaded in {time.time() - start:.2f} seconds")
+hf_client = InferenceClient(
+    provider="hf-inference",
+    api_key=os.getenv("HF_API_KEY")
+)
 
 chroma_client = chromadb.PersistentClient(path="./chroma_db")
 collection = chroma_client.get_or_create_collection(name="business_docs")
+
+def get_embedding(text):
+    try:
+        result = hf_client.feature_extraction(
+            text,
+            model="sentence-transformers/all-MiniLM-L6-v2"
+        )
+        embedding = result.tolist() if hasattr(result, "tolist") else result
+        if isinstance(embedding[0], list):
+            embedding = [sum(x) / len(x) for x in zip(*embedding)]
+        return embedding
+    except Exception as e:
+        print(f"Embedding error: {e}")
+        return [0.0] * 384
 
 def load_documents():
     folder = "knowledge_base"
@@ -23,7 +36,6 @@ def load_documents():
         return
 
     print("Indexing knowledge base documents...")
-    start = time.time()
 
     for filename in os.listdir(folder):
         if filename.endswith(".txt"):
@@ -35,24 +47,21 @@ def load_documents():
 
             for idx, chunk in enumerate(chunks):
                 doc_id = f"{filename}_{idx}"
-                embedding = model.encode(chunk).tolist()
+                embedding = get_embedding(chunk)
                 collection.add(
                     ids=[doc_id],
                     embeddings=[embedding],
                     documents=[chunk]
                 )
 
-    print(f"Indexing completed in {time.time() - start:.2f} seconds")
+    print("Indexing completed")
 
 def search_knowledge_base(query, top_k=3):
-    start = time.time()
-    query_embedding = model.encode(query).tolist()
+    query_embedding = get_embedding(query)
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=top_k
     )
-    print(f"Knowledge base search took {time.time() - start:.2f} seconds")
-
     if results["documents"] and results["documents"][0]:
         return "\n\n".join(results["documents"][0])
     return ""
